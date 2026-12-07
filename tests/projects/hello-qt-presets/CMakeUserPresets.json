@@ -1,0 +1,80 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "qt-mac",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "/opt/Qt/6.12.0/macos"
+      }
+    },
+    {
+      "name": "qt-linux",
+      "hidden": true,
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "/opt/Qt/6.11.2/gcc_64"
+      },
+      "vendor": {
+        "rask-project.github.io/Kode/1.0": {
+          "run": {
+            "environment": {
+              "QT_QPA_PLATFORM": "offscreen"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "mac-debug",
+      "displayName": "Debug (macOS)",
+      "inherits": [
+        "qt-mac",
+        "debug"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "mac-release",
+      "displayName": "Release (macOS)",
+      "inherits": [
+        "qt-mac",
+        "release"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "linux-debug",
+      "displayName": "Debug (Linux)",
+      "inherits": [
+        "qt-linux",
+        "debug"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Release (Linux)",
+      "inherits": [
+        "qt-linux",
+        "release"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
+    }
+  ]
+}

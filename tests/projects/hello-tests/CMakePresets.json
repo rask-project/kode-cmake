@@ -1,0 +1,11 @@
+{
+  "version": 6,
+  "configurePresets": [
+    { "name": "dev", "displayName": "Development", "binaryDir": "${sourceDir}/build/dev" }
+  ],
+  "testPresets": [
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true } },
+    { "name": "dev", "displayName": "Development Tests", "inherits": "base", "configurePreset": "dev" },
+    { "name": "elsewhere", "configurePreset": "dev", "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Plan9" } }
+  ]
+}

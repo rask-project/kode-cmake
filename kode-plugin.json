@@ -1,0 +1,45 @@
+{
+  "id": "cmake",
+  "name": "CMake",
+  "version": "0.1.0",
+  "description": "Configure, build, test, deploy and run a CMake project: its presets and build folders, the target and the device it runs on (here, an SSH device, a build extension's: the Qt plugin's Android devices), the output with its errors in the documents, clangd and the linters on the build chosen.",
+  "repository": "https://github.com/rask-project/kode-cmake",
+  "license": "MIT",
+  "sdk": "1.10",
+  "module": "KodePlugins.CMake",
+  "icon": "hammer",
+  "service": "Service",
+  "activation": {
+    "folderContains": ["CMakeLists.txt"],
+    "commands": ["cmake.configure", "cmake.build", "cmake.run", "cmake.deploy", "cmake.clean", "cmake.stop", "cmake.settings", "cmake.removeBuild", "cmake.test", "cmake.testFailed", "cmake.testAtCursor"]
+  },
+  "contributes": {
+    "commands": [
+      { "id": "cmake.configure", "title": "Configure", "icon": "gearshape.2", "menu": "Tools", "shortcut": "Ctrl+Shift+C" },
+      { "id": "cmake.build", "title": "Build", "icon": "hammer", "menu": "Tools", "shortcut": "Ctrl+B" },
+      { "id": "cmake.run", "title": "Run", "icon": "play.fill", "menu": "Tools", "shortcut": "Ctrl+Shift+R" },
+      { "id": "cmake.deploy", "title": "Deploy", "icon": "shippingbox", "menu": "Tools", "shortcut": "Ctrl+Alt+Shift+D" },
+      { "id": "cmake.clean", "title": "Clean", "icon": "trash", "menu": "Tools", "shortcut": "Ctrl+Alt+Shift+C" },
+      { "id": "cmake.stop", "title": "Stop", "icon": "stop.fill", "menu": "Tools", "shortcut": "Ctrl+." },
+      { "id": "cmake.test", "title": "Run Tests", "icon": "checkmark.diamond", "menu": "Tools", "shortcut": "Ctrl+Alt+U" },
+      { "id": "cmake.testFailed", "title": "Run Failed Tests", "icon": "arrow.clockwise", "menu": "Tools", "shortcut": "Ctrl+Alt+Shift+U" },
+      { "id": "cmake.testAtCursor", "title": "Run Test at Cursor", "icon": "checkmark.diamond", "menu": "Tools", "shortcut": "Ctrl+Alt+Meta+U" },
+      { "id": "cmake.settings", "title": "CMake Settings…", "icon": "slider.horizontal.3", "menu": "Tools" },
+      { "id": "cmake.removeBuild", "title": "Remove Build Folder…", "icon": "trash", "menu": "Tools" }
+    ],
+    "panelPages": [
+      { "component": "OutputPage", "title": "Build Output", "icon": "hammer", "at": "bottom", "folderContains": ["CMakeLists.txt"] },
+      { "component": "TestsPage", "title": "Tests", "icon": "checkmark.diamond", "at": "bottom", "folderContains": ["CMakeLists.txt"] },
+      { "component": "CMakeSettings", "title": "CMake Settings", "icon": "slider.horizontal.3", "at": "right", "folderContains": ["CMakeLists.txt"] }
+    ],
+    "statusItems": [
+      { "component": "StatusItem" }
+    ],
+    "settingsPage": "DevicesPage",
+    "settings": [
+      { "key": "buildBeforeRun", "title": "Build before running", "type": "bool", "default": true },
+      { "key": "buildBeforeTest", "title": "Build before running tests", "type": "bool", "default": true },
+      { "key": "showOutput", "title": "Show the output when a build or run starts", "type": "bool", "default": true }
+    ]
+  }
+}
