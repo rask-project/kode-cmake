@@ -1,8 +1,27 @@
 # CMake for Kode
 
-A [Kode](https://github.com/rask-project/kode) plugin: configure, build,
-deploy and run a CMake project. It activates in a folder with a
+Configure, build, test, deploy and run CMake projects in
+[Kode](https://rask-project.github.io/kode/): your presets and build folders,
+the build's errors in the documents, a Tests page, the target and the device
+it runs on (this Mac, an SSH device, an Android device with the
+[Qt plugin](https://github.com/rask-project/kode-qt)), and clangd, qmlls and
+the linters on the build chosen. It runs your own `cmake` and `ctest`, here
+or on a host (an `ssh://` folder).
+
+![Kode building a project: the Build Output page, the status bar's configuration and CMake Settings at the right](docs/images/overview.png)
+
+**[The guide](docs/GUIDE.md)** tells everything it does and how to use it.
+
+## Installing
+
+A Kode with plugin SDK 1.10 (1.5.0 beta 10 or later) and `cmake` 3.21 or
+later. In Kode, **Settings > Plugins**, then **Install** beside CMake under
+Available. Or download the zip from the
+[releases](https://github.com/rask-project/kode-cmake/releases) and use
+**Install from File** there. It starts in any folder with a
 `CMakeLists.txt`.
+
+## What it does
 
 - **Configurations**: the project's configure presets (`CMakePresets.json`,
   `CMakeUserPresets.json`, those whose condition holds on the folder's
@@ -14,6 +33,7 @@ deploy and run a CMake project. It activates in a folder with a
   configuration's build preset, else `cmake --build` (all, or the Build
   Target chosen). Errors and warnings go to the documents and the Build
   Output page (selectable; a click on a line opens its place).
+  ![Building with an error and opening it from the output](docs/images/build.gif)
 - **Tests** (bottom panel): the tests as ctest lists them (the
   configuration's test preset, else its build folder), by GoogleTest suite
   or label (collapsed until opened; ▶ runs a group), each with its state
@@ -21,6 +41,7 @@ deploy and run a CMake project. It activates in a folder with a
   Tests** (⌥⇧⌘U), **Run Test at Cursor** (⌃⌥⌘U, GoogleTest's `TEST…` above
   the caret), built first; a test's failure and output, GoogleTest's and
   QtTest's failures in the documents.
+  ![The Tests page](docs/images/tests.png)
 - **CMake Settings** (right panel): **Run** — the target, the device it runs
   on, its arguments, environment and working folder, how it deploys —
   and **Cache** — the build's variables edited by type, applied by
@@ -74,6 +95,12 @@ alone (the default); `kill` stops the app still running first. What is
 changed in CMake Settings > Run is kept on this Mac and comes first (Reset
 goes back to the preset's).
 
+## Releasing
+
+Set `version` in `kode-plugin.json`, then tag it (`git tag v0.1.0 && git
+push origin v0.1.0`): `.github/workflows/release.yml` builds, tests and
+publishes the zip and its SHA-256 on a GitHub Release.
+
 ## Layout
 
 - `kode-plugin.json` — the manifest: commands, the status item, the Build
@@ -96,6 +123,9 @@ goes back to the preset's).
   projects in `tests/projects` (configured, built and run; Qt where their
   presets say), and, with `KODE_CMAKE_TEST_DEVICE=user@host`, deploying to
   and running on that host as an SSH device.
+- `docs/GUIDE.md`: the user's guide; `docs/images/`, its images, taken as
+  `docs/SCREENSHOTS.md` says (`tools/screenshots/demo_project.sh`: the demo
+  project's presets and tests).
 
 ## Build and test
 
