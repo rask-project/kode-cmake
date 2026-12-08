@@ -23,6 +23,12 @@ class OutputLines : public QAbstractListModel
     QML_ELEMENT
     QML_UNCREATABLE("A Project's")
     Q_PROPERTY(qint32 count READ count NOTIFY countChanged)
+    // The page's font and its metrics: the rows are monospaced, so a character
+    // sits at a multiple of charWidth and a line at a multiple of lineHeight.
+    Q_PROPERTY(QString fontFamily READ fontFamily CONSTANT)
+    Q_PROPERTY(qint32 fontPixelSize READ fontPixelSize CONSTANT)
+    Q_PROPERTY(qreal charWidth READ charWidth CONSTANT)
+    Q_PROPERTY(qreal lineHeight READ lineHeight CONSTANT)
 public:
     enum Role : quint16 {
         TextRole = Qt::UserRole + 1,
@@ -55,11 +61,24 @@ public:
     // The lines come in added now (the page asks before reading them).
     Q_INVOKABLE void flush();
 
+    [[nodiscard]] QString fontFamily() const noexcept { return QStringLiteral("Menlo"); }
+    [[nodiscard]] qint32 fontPixelSize() const noexcept { return 11; }
+    [[nodiscard]] qreal charWidth() const noexcept { return m_charWidth; }
+    [[nodiscard]] qreal lineHeight() const noexcept { return m_lineHeight; }
+
     // A row's place: {file, line, column}, else empty.
     Q_INVOKABLE [[nodiscard]] QVariantMap placeAt(qint32 row) const;
-    // The rows from `first` to `last` (either order) on the clipboard, a line each.
-    Q_INVOKABLE void copy(qint32 first, qint32 last) const;
-    [[nodiscard]] QString text(qint32 first, qint32 last) const;
+    // The selection from (first, firstCol) to (last, lastCol) on the clipboard,
+    // a line each, the edge rows sliced to their columns.
+    Q_INVOKABLE void copyRange(qint32 first, qint32 firstCol, qint32 last, qint32 lastCol) const;
+    Q_INVOKABLE [[nodiscard]] QString text(qint32 first, qint32 last) const;
+
+    // The visual rows of a row at a width, as {from, to} character ranges: the
+    // word wrap the page lays out its rows by, a word over the width split.
+    // One row of one character when the row is empty.
+    Q_INVOKABLE [[nodiscard]] QVariantList visualRows(qint32 row, qreal width) const;
+    // The line's styles over [from, to) as rich text; empty: none (the text, plain).
+    Q_INVOKABLE [[nodiscard]] QString richFor(qint32 row, qsizetype from, qsizetype to) const;
 
 signals:
     void countChanged();
@@ -81,6 +100,8 @@ private:
     QList<Line> m_lines;
     // Not in the model yet.
     QList<Line> m_incoming;
+    qreal m_charWidth{0};
+    qreal m_lineHeight{0};
     QTimer m_flush;
 };
 

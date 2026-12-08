@@ -2,6 +2,8 @@
 
 #include <QClipboard>
 #include <QColor>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 
 #include <algorithm>
@@ -72,10 +74,42 @@ QString cssOf(const TerminalStyle &style)
     return css;
 }
 
+// The text over [from, to) with the runs over it, as rich text; the spaces kept
+// (a visual row is laid out without wrapping) and the rest escaped.
+QString richSlice(const QString &text, const QList<StyleRun> &runs, qsizetype from, qsizetype to)
+{
+    QString rich{u"<span style=\"white-space:pre\">"_s};
+    qsizetype done{from};
+    for (const StyleRun &run : runs) {
+        const qsizetype runStart{run.start};
+        const qsizetype runEnd{runStart + run.length};
+        if (runEnd <= from || runStart >= to) {
+            continue;
+        }
+        const qsizetype start{std::max(runStart, from)};
+        const qsizetype end{std::min(runEnd, to)};
+        if (start > done) {
+            rich += text.sliced(done, start - done).toHtmlEscaped();
+        }
+        rich += u"<span style=\""_s + cssOf(run.style) + u"\">"_s + text.sliced(start, end - start).toHtmlEscaped() +
+                u"</span>"_s;
+        done = end;
+    }
+    if (done < to) {
+        rich += text.sliced(done, to - done).toHtmlEscaped();
+    }
+    return rich + u"</span>"_s;
+}
+
 } // namespace
 
 OutputLines::OutputLines(QObject *parent) : QAbstractListModel{parent}
 {
+    QFont font{fontFamily()};
+    font.setPixelSize(fontPixelSize());
+    const QFontMetricsF metrics{font};
+    m_charWidth = metrics.horizontalAdvance(u'x');
+    m_lineHeight = metrics.lineSpacing();
     m_flush.setSingleShot(true);
     m_flush.setInterval(50);
     connect(&m_flush, &QTimer::timeout, this, &OutputLines::flush);
@@ -91,20 +125,7 @@ QString OutputLines::richText(const Line &line)
     if (line.runs.isEmpty()) {
         return {};
     }
-    QString rich{u"<span style=\"white-space:pre-wrap\">"_s};
-    qint32 done{0};
-    for (const StyleRun &run : line.runs) {
-        if (run.start > done) {
-            rich += line.text.sliced(done, run.start - done).toHtmlEscaped();
-        }
-        rich += u"<span style=\""_s + cssOf(run.style) + u"\">"_s +
-                line.text.sliced(run.start, run.length).toHtmlEscaped() + u"</span>"_s;
-        done = run.start + run.length;
-    }
-    if (done < line.text.size()) {
-        rich += line.text.sliced(done).toHtmlEscaped();
-    }
-    return rich + u"</span>"_s;
+    return richSlice(line.text, line.runs, 0, line.text.size());
 }
 
 QVariant OutputLines::data(const QModelIndex &index, qint32 role) const
@@ -220,11 +241,72 @@ QString OutputLines::text(qint32 first, qint32 last) const
     return lines.join(u'\n');
 }
 
-void OutputLines::copy(qint32 first, qint32 last) const
+void OutputLines::copyRange(qint32 first, qint32 firstCol, qint32 last, qint32 lastCol) const
 {
-    if (const QString copied{text(first, last)}; !copied.isEmpty()) {
+    const qint32 from{std::clamp(std::min(first, last), 0, count())};
+    const qint32 to{std::clamp(std::max(first, last), -1, count() - 1)};
+    QStringList lines;
+    for (qint32 row{from}; row <= to; ++row) {
+        const QString &text{m_lines.at(row).text};
+        const qsizetype start{row == from ? std::clamp<qsizetype>(firstCol, 0, text.size()) : 0};
+        const qsizetype end{row == to ? std::clamp<qsizetype>(lastCol, start, text.size()) : text.size()};
+        lines.append(text.sliced(start, end - start));
+    }
+    if (const QString copied{lines.join(u'\n')}; !copied.isEmpty()) {
         QGuiApplication::clipboard()->setText(copied);
     }
+}
+
+QVariantList OutputLines::visualRows(qint32 row, qreal width) const
+{
+    if (row < 0 || row >= m_lines.size()) {
+        return {};
+    }
+    const QString &text{m_lines.at(row).text};
+    const qsizetype size{text.size()};
+    const qsizetype maxChars{std::max<qsizetype>(1, static_cast<qsizetype>(width / m_charWidth))};
+    QVariantList rows;
+    qsizetype start{0};
+    while (start < size) {
+        qsizetype end{std::min(start + maxChars, size)};
+        if (end < size) {
+            // Broken at the last space before the limit; a word over the limit
+            // alone is split where the row runs out.
+            qsizetype space{-1};
+            for (qsizetype k{end - 1}; k > start; --k) {
+                if (text.at(k) == u' ') {
+                    space = k;
+                    break;
+                }
+            }
+            if (space > start) {
+                end = space;
+            }
+        }
+        rows.append(QVariantMap{{u"from"_s, start}, {u"to"_s, end}});
+        start = end;
+        if (start < size && text.at(start) == u' ') {
+            ++start;
+        }
+    }
+    if (rows.isEmpty()) {
+        rows.append(QVariantMap{{u"from"_s, 0}, {u"to"_s, 0}});
+    }
+    return rows;
+}
+
+QString OutputLines::richFor(qint32 row, qsizetype from, qsizetype to) const
+{
+    if (row < 0 || row >= m_lines.size()) {
+        return {};
+    }
+    const Line &line{m_lines.at(row)};
+    if (line.runs.isEmpty()) {
+        return {};
+    }
+    const qsizetype start{std::clamp(from, qsizetype{0}, line.text.size())};
+    const qsizetype end{std::clamp(to, start, line.text.size())};
+    return richSlice(line.text, line.runs, start, end);
 }
 
 } // namespace kode::cmake

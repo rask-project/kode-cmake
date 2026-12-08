@@ -15,9 +15,11 @@
 
 #include <Kode/Sdk/Host.h>
 
+#include <QClipboard>
 #include <QDir>
-#include <QFileInfo>
 #include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
@@ -36,6 +38,24 @@ using kode::cmake::Issue;
 using kode::cmake::LineKind;
 using kode::cmake::OutputParser;
 
+namespace
+{
+
+// The character ranges of visual rows, as "from-to" each.
+QStringList spansOf(const QVariantList &rows)
+{
+    QStringList shown;
+    for (const QVariant &row : rows) {
+        const QVariantMap map{row.toMap()};
+        shown.append(
+            QString::number(map.value(u"from"_s).toLongLong()) + u"-" + QString::number(map.value(u"to"_s).toLongLong())
+        );
+    }
+    return shown;
+}
+
+} // namespace
+
 class TestCMake : public QObject
 {
     Q_OBJECT
@@ -53,6 +73,8 @@ private slots:
     void editsTheInitialConfiguration();
     void writesTheOutput();
     void readsTerminalStyles();
+    void selectsCharacters();
+    void slicesAndCopiesSelection();
     void readsKodesVendorMap();
     void readsBuildPresets();
     void readsDevices();
@@ -758,7 +780,58 @@ void TestCMake::readsTerminalStyles()
     QVERIFY(rich.contains(u"rgba(128,128,128,0.6)"_s));
     QVERIFY(rich.contains(u"background-color:rgba(128,128,128,1)"_s));
     QVERIFY(rich.contains(u" &lt;b&gt;"_s));
-    QVERIFY(rich.startsWith(u"<span style=\"white-space:pre-wrap\">["_s));
+    QVERIFY(rich.startsWith(u"<span style=\"white-space:pre\">["_s));
+}
+
+void TestCMake::selectsCharacters()
+{
+    kode::cmake::OutputLines output;
+    output.append(u"the quick brown fox"_s, LineKind::Plain);
+    output.append(u""_s, LineKind::Plain);
+    output.append(u"supercalifragilisticexpialidocious"_s, LineKind::Plain);
+    output.flush();
+    QCOMPARE(output.rowCount(), 3);
+
+    // The wrap at a width: at the last space before it, else where it runs out.
+    const qreal width{(10 * output.charWidth()) + 1};
+    QCOMPARE(spansOf(output.visualRows(0, width)), (QStringList{u"0-9"_s, u"10-19"_s}));
+    QCOMPARE(
+        spansOf(output.visualRows(0, (5 * output.charWidth()) + 1)),
+        (QStringList{u"0-3"_s, u"4-9"_s, u"10-15"_s, u"16-19"_s})
+    );
+    // An empty row is one row of no characters; a word over the width is split.
+    QCOMPARE(spansOf(output.visualRows(1, width)), (QStringList{u"0-0"_s}));
+    QCOMPARE(spansOf(output.visualRows(2, width)), (QStringList{u"0-10"_s, u"10-20"_s, u"20-30"_s, u"30-34"_s}));
+}
+
+void TestCMake::slicesAndCopiesSelection()
+{
+    // The styles over a slice of the line, the rest plain.
+    kode::cmake::OutputLines styled;
+    styled.append(
+        u"speak the word"_s,
+        LineKind::Plain,
+        {},
+        -1,
+        -1,
+        {kode::cmake::StyleRun{.style = kode::cmake::TerminalStyle{}, .start = 10, .length = 4}}
+    );
+    styled.flush();
+    QVERIFY(styled.richFor(0, 0, 14).contains(u"\">word</span>"_s));
+    const QString head{styled.richFor(0, 0, 5)};
+    QVERIFY(!head.contains(u"<span style=\"color"_s));
+    QVERIFY(head.contains(u"speak</span>"_s));
+
+    // The selection on the clipboard: the edge rows sliced to their columns.
+    kode::cmake::OutputLines output;
+    output.append(u"the quick brown fox"_s, LineKind::Plain);
+    output.append(u""_s, LineKind::Plain);
+    output.append(u"supercalifragilisticexpialidocious"_s, LineKind::Plain);
+    output.flush();
+    output.copyRange(0, 4, 2, 3);
+    QCOMPARE(QGuiApplication::clipboard()->text(), u"quick brown fox\n\nsup"_s);
+    output.copyRange(2, 34, 2, 34);
+    QCOMPARE(QGuiApplication::clipboard()->text(), u"quick brown fox\n\nsup"_s);
 }
 
 void TestCMake::readsKodesVendorMap()
@@ -1348,7 +1421,8 @@ public:
         done(entries);
     }
     void trash(const QUrl &, const QObject *, Written done) override { done(std::unexpected{u"not implemented"_s}); }
-    void diffLines(const QString &, const QString &, const QObject *, std::function<void(QList<LineChange>)> done) override
+    void
+    diffLines(const QString &, const QString &, const QObject *, std::function<void(QList<LineChange>)> done) override
     {
         done({});
     }
