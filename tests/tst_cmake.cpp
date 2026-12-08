@@ -5,13 +5,18 @@
 #include "Commands.h"
 #include "OutputLines.h"
 #include "Presets.h"
+#include "Project.h"
+#include "Projects.h"
 #include "Running.h"
 #include "Terminal.h"
 #include "TestList.h"
 #include "Testing.h"
 #include "UserPresets.h"
 
+#include <Kode/Sdk/Host.h>
+
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -64,6 +69,7 @@ private slots:
     void findsTestSources();
     void runsRealTests();
     void configuresWithNinja();
+    void appliesTheSettingsThatArriveLate();
 };
 
 void TestCMake::readsCompilersOutput()
@@ -1296,6 +1302,156 @@ void TestCMake::configuresWithNinja()
     QCOMPARE(process.exitCode(), 0);
     QVERIFY(readFile(build + u"/CMakeCache.txt"_s).contains("CMAKE_GENERATOR:INTERNAL=Ninja\n"));
     QVERIFY(QFile::exists(build + u"/build.ninja"_s));
+}
+
+namespace
+{
+
+using namespace kode::sdk;
+
+// A Host over this machine's files, for the plugin's own tests (no Kode):
+// every callback runs at once, and nothing but the files is answered.
+class FakeHost : public Host
+{
+public:
+    void readFile(const QUrl &file, const QObject *, BytesRead done) override
+    {
+        QFile reader{file.toLocalFile()};
+        if (!reader.open(QIODevice::ReadOnly)) {
+            done(std::unexpected{u"not readable"_s});
+            return;
+        }
+        done(reader.readAll());
+    }
+    void writeFile(const QUrl &file, const QByteArray &bytes, const QObject *, Written done) override
+    {
+        QFile writer{file.toLocalFile()};
+        if (!writer.open(QIODevice::WriteOnly)) {
+            done(std::unexpected{u"not writable"_s});
+            return;
+        }
+        writer.write(bytes);
+        done({});
+    }
+    void stat(const QUrl &url, const QObject *, Stated done) override { done(entryOf(url)); }
+    void list(const QUrl &folder, const QObject *, Listed done) override
+    {
+        QDir dir{folder.toLocalFile()};
+        if (!dir.exists()) {
+            done(std::unexpected{u"no such folder"_s});
+            return;
+        }
+        QList<kode::sdk::FileEntry> entries;
+        std::ranges::for_each(dir.entryList(QDir::NoDotAndDotDot), [this, &dir, &entries](const QString &name) {
+            entries.append(entryOf(QUrl::fromLocalFile(dir.filePath(name))));
+        });
+        done(entries);
+    }
+    void trash(const QUrl &, const QObject *, Written done) override { done(std::unexpected{u"not implemented"_s}); }
+    void diffLines(const QString &, const QString &, const QObject *, std::function<void(QList<LineChange>)> done) override
+    {
+        done({});
+    }
+    void setBuildFolder(const QUrl &, const QUrl &) override {}
+    [[nodiscard]] QUrl buildFolder(const QUrl &) const override { return {}; }
+    [[nodiscard]] std::unique_ptr<ProcessRun> startProcess(Process &) override { return nullptr; }
+    [[nodiscard]] QUrl activeFolder() const override { return {}; }
+    [[nodiscard]] QVariant setting(const QString &, const QString &) const override { return {}; }
+    void setSetting(const QString &, const QString &, const QVariant &) override {}
+
+    // The rest of the host: nothing for these tests to answer.
+    [[nodiscard]] QList<quint64> documents() const override { return {}; }
+    [[nodiscard]] quint64 activeDocument() const override { return 0; }
+    [[nodiscard]] ViewRef *activeView() const override { return nullptr; }
+    [[nodiscard]] DocumentState documentState(quint64) const override { return {}; }
+    [[nodiscard]] qint64 length(quint64) const override { return 0; }
+    [[nodiscard]] qint64 lineCount(quint64) const override { return 0; }
+    [[nodiscard]] QString text(quint64, qint64, qint64) const override { return {}; }
+    [[nodiscard]] QString line(quint64, qint64) const override { return {}; }
+    [[nodiscard]] qint64 lineAt(quint64, qint64) const override { return 0; }
+    [[nodiscard]] qint64 lineStart(quint64, qint64) const override { return 0; }
+    bool applyEdits(quint64, const QList<Edit> &) override { return false; }
+    bool save(quint64) override { return false; }
+    void setMarks(quint64, const QList<LineMark> &, QObject *) override {}
+    void setLabels(quint64, const QList<LineLabel> &, const QList<LabelRun> &, qint64, QObject *) override {}
+    void setBands(quint64, const QList<LineBand> &) override {}
+    void setActions(quint64, const QList<LineAction> &) override {}
+    [[nodiscard]] bool labelColumn(quint64) const override { return false; }
+    void setLabelColumn(quint64, bool) override {}
+    void open(const QUrl &, qint32, qint32) override {}
+    void compare(const QUrl &, const QString &, const QString &, const QStringList &) override {}
+    void openText(const QUrl &, const QString &, const QString &) override {}
+    void merge(const QUrl &, const QString &) override {}
+    void openFolder(const QUrl &, bool) override {}
+    void closeFolder(const QUrl &) override {}
+    void followMove(const QUrl &, const QUrl &) override {}
+    void watch(const QUrl &) override {}
+    void unwatch(const QUrl &) override {}
+    void decorateFiles(const QUrl &, const QList<FileDecoration> &) override {}
+    void setProblems(const QString &, const QUrl &, const QList<Problem> &) override {}
+    void clearProblems(const QString &) override {}
+    [[nodiscard]] PluginInfo pluginFor(const QUrl &) const override { return {}; }
+    [[nodiscard]] QObject *service(const QString &) const override { return nullptr; }
+    void setBadge(const QString &, const QUrl &, const QString &) override {}
+    void setContext(const QString &, const QString &) override {}
+    void showPage(const QString &) override {}
+    void registerCommand(Command &) override {}
+
+private:
+    [[nodiscard]] static kode::sdk::FileEntry entryOf(const QUrl &url)
+    {
+        const QFileInfo info{url.toLocalFile()};
+        quint64 flags{info.exists() ? kode::sdk::FileEntry::Exists : 0};
+        if (info.isDir()) {
+            flags |= kode::sdk::FileEntry::Folder;
+        }
+        return kode::sdk::FileEntry{
+            .name = info.fileName(),
+            .size = info.isDir() ? -1 : info.size(),
+            .flags = flags,
+        };
+    }
+};
+
+} // namespace
+
+void TestCMake::appliesTheSettingsThatArriveLate()
+{
+    FakeHost host;
+    const QTemporaryDir temporary;
+    const QString folder{copyProject(u"hello-qt-presets"_s, temporary)};
+    const QUrl url{QUrl::fromLocalFile(folder)};
+    kode::cmake::Projects projects;
+    // The project is made before the settings load (as the plugin's service does).
+    const kode::cmake::Project *const project{projects.at(url)};
+    QVERIFY(project->available());
+    QCOMPARE(project->configurations().size(), 2);
+    QCOMPARE(project->currentTitle(), u"Debug (macOS)"_s);
+
+    // The settings' map for the folder, arriving late: its kept configuration is chosen.
+    QVariantMap kept{
+        {u"build"_s, folder + u"/build/mac-release"_s},
+        {u"preset"_s, QString{}},
+        {u"target"_s, QString{}},
+        {u"initial"_s, QVariantMap{}},
+        {u"device"_s, QVariant{}}, // one the settings could not keep: left out
+    };
+    projects.setSaved({{url.adjusted(QUrl::StripTrailingSlash).toString(), kept}});
+    QCOMPARE(project->currentTitle(), u"Release (macOS)"_s);
+    QCOMPARE(project->device(), u"local"_s);
+
+    // Another folder: its own project, its own kept choices; the first is left alone.
+    const QString other{copyProject(u"hello-qt"_s, temporary)};
+    const QUrl otherUrl{QUrl::fromLocalFile(other)};
+    projects.setSaved({
+        {url.adjusted(QUrl::StripTrailingSlash).toString(), kept},
+        {otherUrl.adjusted(QUrl::StripTrailingSlash).toString(), QVariantMap{{u"target"_s, u"hello-cli"_s}}},
+    });
+    const kode::cmake::Project *const second{projects.at(otherUrl)};
+    QCOMPARE(second->currentTitle(), u"build"_s);
+    QCOMPARE(project->currentTitle(), u"Release (macOS)"_s);
+    // The same folder again: the same project.
+    QVERIFY(projects.at(url) == project);
 }
 
 QTEST_MAIN(TestCMake)

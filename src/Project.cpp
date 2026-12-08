@@ -102,12 +102,7 @@ Project::Project(const QUrl &folder, const Projects &projects, QObject *parent)
         emit devicesChanged();
         emit deviceChanged();
     });
-    const QVariantMap kept{m_projects->saved(m_folder)};
-    for (const QString &kind : {u"run"_s, u"device"_s, u"buildPreset"_s, u"buildTarget"_s}) {
-        if (kept.contains(kind)) {
-            m_choices.insert(kind, kept.value(kind));
-        }
-    }
+    connect(&projects, &Projects::savedChanged, this, &Project::applySaved);
     connect(&m_program, &sdk::Process::runningChanged, this, &Project::runningChanged);
     connect(&m_settings, &CacheSettings::initialEdited, this, [this] {
         if (const Configuration *const configuration{chosen()}; configuration != nullptr) {
@@ -115,21 +110,6 @@ Project::Project(const QUrl &folder, const Projects &projects, QObject *parent)
             emit selectionChanged(selection());
         }
     });
-    // The initial configurations kept.
-    const QVariantMap initial{m_projects->saved(m_folder).value(u"initial"_s).toMap()};
-    for (auto build{initial.cbegin()}; build != initial.cend(); ++build) {
-        QList<CacheEdit> entries;
-        std::ranges::for_each(build.value().toList(), [&entries](const QVariant &item) {
-            const QVariantMap entry{item.toMap()};
-            entries.append(CacheEdit{
-                .name = entry.value(u"name"_s).toString(),
-                .type = entry.value(u"type"_s).toString(),
-                .value = entry.value(u"value"_s).toString(),
-                .unset = false,
-            });
-        });
-        m_initial.insert(build.key(), entries);
-    }
     connect(&m_program, &sdk::Process::finished, this, [this] {
         if (const QByteArray rest{m_program.readAll()}; !rest.isEmpty()) {
             std::ranges::for_each(
@@ -144,6 +124,7 @@ Project::Project(const QUrl &folder, const Projects &projects, QObject *parent)
             m_program.exitCode() == 0 ? LineKind::Note : LineKind::Error
         );
     });
+    applySaved();
     refresh();
 }
 
@@ -224,11 +205,52 @@ QVariantMap Project::selection() const
         {u"preset"_s, configuration != nullptr ? configuration->preset : QString{}},
         {u"target"_s, m_target},
         {u"initial"_s, initial},
-        {u"run"_s, m_choices.value(u"run"_s)},
-        {u"device"_s, m_choices.value(u"device"_s)},
-        {u"buildPreset"_s, m_choices.value(u"buildPreset"_s)},
-        {u"buildTarget"_s, m_choices.value(u"buildTarget"_s)},
+        // Empty maps, never invalid QVariants: the settings could not keep those.
+        {u"run"_s, m_choices.value(u"run"_s).toMap()},
+        {u"device"_s, m_choices.value(u"device"_s).toMap()},
+        {u"buildPreset"_s, m_choices.value(u"buildPreset"_s).toMap()},
+        {u"buildTarget"_s, m_choices.value(u"buildTarget"_s).toMap()},
     };
+}
+
+void Project::applySaved()
+{
+    if (!m_task.isEmpty()) {
+        return;
+    }
+    const QVariantMap kept{m_projects->saved(m_folder)};
+    if (kept == m_appliedSaved) {
+        return;
+    }
+    m_appliedSaved = kept;
+    for (const QString &kind : {u"run"_s, u"device"_s, u"buildPreset"_s, u"buildTarget"_s}) {
+        const QVariant value{kept.value(kind)};
+        if (value.isValid()) {
+            m_choices.insert(kind, value);
+        }
+    }
+    const QVariantMap initial{kept.value(u"initial"_s).toMap()};
+    m_initial.clear();
+    for (auto build{initial.cbegin()}; build != initial.cend(); ++build) {
+        QList<CacheEdit> entries;
+        std::ranges::for_each(build.value().toList(), [&entries](const QVariant &item) {
+            const QVariantMap entry{item.toMap()};
+            if (entry.isEmpty()) {
+                return;
+            }
+            entries.append(CacheEdit{
+                .name = entry.value(u"name"_s).toString(),
+                .type = entry.value(u"type"_s).toString(),
+                .value = entry.value(u"value"_s).toString(),
+                .unset = false,
+            });
+        });
+        m_initial.insert(build.key(), entries);
+    }
+    // A preset a New … Configuration added is chosen once the presets are read again.
+    if (m_addedPreset.isEmpty()) {
+        selectKept(false);
+    }
 }
 
 QList<CacheEdit> Project::initialFor(const Configuration &configuration) const
@@ -442,6 +464,15 @@ void Project::scanned(quint64 generation)
     }
     m_configurations = std::move(found);
     emit configurationsChanged();
+    // A refresh chooses again even when the same one stands: its targets are read again.
+    selectKept(true);
+}
+
+void Project::selectKept(bool again)
+{
+    if (m_configurations.isEmpty()) {
+        return;
+    }
     // The one chosen before, else the first configured.
     const QVariantMap saved{m_projects->saved(m_folder)};
     const QString savedPreset{
@@ -458,8 +489,13 @@ void Project::scanned(quint64 generation)
     if (index == m_configurations.cend()) {
         index = std::ranges::find(std::as_const(m_configurations), true, &Configuration::configured);
     }
+    const qint32 kept{index != m_configurations.cend() ? static_cast<qint32>(index - m_configurations.cbegin()) : 0};
+    // The one already chosen: nothing re-chosen (applySaved()'s, with its re-readings).
+    if (!again && kept == m_current) {
+        return;
+    }
     m_current = -1;
-    choose(index != m_configurations.cend() ? static_cast<qint32>(index - m_configurations.cbegin()) : 0);
+    choose(kept);
 }
 
 void Project::choose(qint32 index)

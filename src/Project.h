@@ -269,6 +269,13 @@ private:
     void listed(quint64 generation, const QStringList &candidates);
     void scanned(quint64 generation);
     void choose(qint32 index);
+    // The configuration kept in the settings: its preset or build folder's,
+    // else the first configured, else the first; `again`: chosen even when
+    // the same one stands (a refresh reads the targets again).
+    void selectKept(bool again);
+    // The settings' choices and kept configuration applied again when they
+    // change (they may arrive after the project was made).
+    void applySaved();
     void readTargets();
     // A build configured outside Kode has no answer from CMake's File API: configured again, once.
     void configureForReply();
@@ -343,6 +350,8 @@ private:
     QStringList m_readingNames;
     // The choices kept by build folder: "run" (then by target), "device", "buildPreset", "buildTarget".
     QVariantMap m_choices;
+    // The settings' map for this folder as last applied.
+    QVariantMap m_appliedSaved;
     // The program running's name.
     QString m_runName;
     QString m_target;
