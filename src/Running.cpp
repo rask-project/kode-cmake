@@ -25,6 +25,14 @@ QString sshCommand(const Device &device)
     return u"ssh "_s + joinedQuoted(sshOptions(device)) + u' ' + shellQuoted(device.destination);
 }
 
+// The vendor map's list of commands: each a line, or the string as typed.
+QString commandsText(const QJsonValue &value)
+{
+    QStringList lines;
+    std::ranges::for_each(value.toArray(), [&lines](const QJsonValue &line) { lines.append(line.toString()); });
+    return lines.isEmpty() ? value.toString() : lines.join(u'\n');
+}
+
 } // namespace
 
 RunSettings runSettingsFrom(const QJsonObject &kode)
@@ -48,15 +56,12 @@ RunSettings runSettingsFrom(const QJsonObject &kode)
         const bool plain{!argument.isEmpty() && !argument.contains(QRegularExpression{u"[\\s'\"\\\\]"_s})};
         quoted.append(plain ? argument : shellQuoted(argument));
     });
-    QStringList before;
-    // Not braces, as above.
-    const QJsonArray commands = deploy[u"before"_s].toArray();
-    std::ranges::for_each(commands, [&before](const QJsonValue &command) { before.append(command.toString()); });
     return RunSettings{
         .arguments = typed.isEmpty() ? quoted.join(u' ') : typed,
         .environment = environment,
         .workingDirectory = run[u"workingDirectory"_s].toString(),
-        .before = before.isEmpty() ? deploy[u"before"_s].toString() : before.join(u'\n'),
+        .before = commandsText(deploy[u"before"_s]),
+        .after = commandsText(deploy[u"after"_s]),
         .installRules = deploy[u"files"_s].toString() == u"install"_s,
         .kill = deploy[u"kill"_s].toBool(true),
     };
@@ -69,6 +74,7 @@ QVariantMap toVariant(const RunSettings &settings)
         {u"environment"_s, settings.environment},
         {u"workingDirectory"_s, settings.workingDirectory},
         {u"before"_s, settings.before},
+        {u"after"_s, settings.after},
         {u"installRules"_s, settings.installRules},
         {u"kill"_s, settings.kill},
     };
@@ -81,6 +87,7 @@ RunSettings runSettingsFrom(const QVariantMap &variant)
         .environment = variant.value(u"environment"_s).toStringList(),
         .workingDirectory = variant.value(u"workingDirectory"_s).toString(),
         .before = variant.value(u"before"_s).toString(),
+        .after = variant.value(u"after"_s).toString(),
         .installRules = variant.value(u"installRules"_s).toBool(),
         .kill = variant.value(u"kill"_s, true).toBool(),
     };
@@ -262,6 +269,10 @@ QStringList sshDeploy(const Device &device, const Deployment &deployment)
         script += ssh + u' ' + shellQuoted(prepare + u"mkdir -p "_s + shellQuoted(folder)) + u"; "_s;
         script += u"tar -C "_s + shellQuoted(QFileInfo{deployment.program}.path()) + u" -cf - "_s + shellQuoted(name) +
                   u" | "_s + ssh + u' ' + shellQuoted(u"tar -x -o -f - -C "_s + shellQuoted(folder)) + u"; "_s;
+    }
+    if (!deployment.after.trimmed().isEmpty()) {
+        script += u"ssh -tt "_s + joinedQuoted(sshOptions(device)) + u' ' + shellQuoted(device.destination) + u' ' +
+                  shellQuoted(u"set -e\n"_s + deployment.after) + u"; "_s;
     }
     script += u"echo "_s + shellQuoted(u"Deployed to "_s + device.name);
     return {u"sh"_s, u"-c"_s, script, u"deploy"_s};

@@ -23,6 +23,8 @@ struct RunSettings {
     QString workingDirectory;
     // Run on the device before copying, with a terminal (su asks for one): one command a line.
     QString before;
+    // Run on the device after copying, with a terminal (su asks for one): one command a line.
+    QString after;
     // Deploying copies what the install rules name (else the program alone).
     bool installRules{false};
     // Deploying stops the app still running on the device first.
@@ -87,6 +89,7 @@ struct Deployment {
     // Under the build folder: what the install rules put, copied over.
     QString staging;
     QString before;
+    QString after;
     bool installRules{false};
     bool kill{true};
 };

@@ -79,8 +79,9 @@ class Project : public kode::sdk::BuildProject
                    runSettingsChanged)
     Q_PROPERTY(bool deployInstallRules READ deployInstallRules WRITE setDeployInstallRules NOTIFY runSettingsChanged)
     Q_PROPERTY(bool deployKill READ deployKill WRITE setDeployKill NOTIFY runSettingsChanged)
-    // Commands on the device before copying, one a line.
+    // Commands on the device before and after copying, one a line.
     Q_PROPERTY(QString deployBefore READ deployBefore WRITE setDeployBefore NOTIFY runSettingsChanged)
+    Q_PROPERTY(QString deployAfter READ deployAfter WRITE setDeployAfter NOTIFY runSettingsChanged)
     // The user changed them (Reset goes back to the preset's).
     Q_PROPERTY(bool runSettingsEdited READ runSettingsEdited NOTIFY runSettingsChanged)
     // What runs: "configure", "build", "clean", "deploy"; empty: nothing.
@@ -146,6 +147,8 @@ public:
     void setDeployKill(bool kill);
     [[nodiscard]] QString deployBefore() const { return runSettings().before; }
     void setDeployBefore(const QString &before);
+    [[nodiscard]] QString deployAfter() const { return runSettings().after; }
+    void setDeployAfter(const QString &after);
     [[nodiscard]] bool runSettingsEdited() const;
     [[nodiscard]] OutputLines *output() { return &m_output; }
     [[nodiscard]] CacheSettings *settings() { return &m_settings; }

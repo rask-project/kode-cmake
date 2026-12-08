@@ -145,7 +145,9 @@ Show it with **CMake Settings…** (Tools) or the right panel.
 
 **Run** — the run target and its device; **Arguments** (as a shell reads
 them); **Environment** (one `NAME=value` a line, a `NAME` alone unsets it);
-**Working Folder** (empty: the build folder). Run's button runs, Deploy's
+**Working Folder** (empty: the build folder); **Before Deploying** and
+**After Deploying** (commands on the device, one a line, from the preset's
+`deploy.before` and `deploy.after`). Run's button runs, Deploy's
 deploys (for a device that needs it). What you change here is kept on this
 Mac and comes before the preset's; **Reset** goes back to the preset's.
 

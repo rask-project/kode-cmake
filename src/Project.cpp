@@ -757,6 +757,7 @@ void Project::deployThen(std::function<void(bool)> then)
                 .program = target->program,
                 .staging = configuration->build + u"/.kode-deploy"_s,
                 .before = settings.before,
+                .after = settings.after,
                 .installRules = settings.installRules,
                 .kill = settings.kill,
             }
@@ -1393,6 +1394,13 @@ void Project::setDeployBefore(const QString &before)
 {
     RunSettings settings{runSettings()};
     settings.before = before.trimmed();
+    setRunSettings(settings);
+}
+
+void Project::setDeployAfter(const QString &after)
+{
+    RunSettings settings{runSettings()};
+    settings.after = after.trimmed();
     setRunSettings(settings);
 }
 

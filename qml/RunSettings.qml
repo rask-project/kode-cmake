@@ -172,6 +172,27 @@ ColumnLayout {
     }
     Caption {
         visible: view.ssh
+        text: qsTr("After Deploying, on the Device")
+    }
+    ScrollView {
+        visible: view.ssh
+        Layout.fillWidth: true
+        Layout.preferredHeight: 60
+
+        TextArea {
+            text: view.project?.deployAfter ?? ""
+            placeholderText: "su -c 'chmod 4755 /opt/my-app/helper'"
+            font.family: "Menlo"
+            font.pixelSize: 11
+            wrapMode: TextEdit.NoWrap
+            onEditingFinished: {
+                if (view.project && text !== view.project.deployAfter)
+                    view.project.deployAfter = text;
+            }
+        }
+    }
+    Caption {
+        visible: view.ssh
         text: qsTr("One command a line, with a terminal; the first that fails stops the deploy.")
     }
 

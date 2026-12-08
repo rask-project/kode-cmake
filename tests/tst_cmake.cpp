@@ -840,7 +840,8 @@ void TestCMake::readsKodesVendorMap()
         {"name": "base", "hidden": true, "binaryDir": "${sourceDir}/build/${presetName}",
          "vendor": {"rask-project.github.io/Kode/1.0": {
              "run": {"arguments": ["--verbose", "two words"], "environment": {"A": "1", "B": "base"}},
-             "deploy": {"files": "install", "before": ["su -c 'systemctl stop app'", "true"]}}}},
+             "deploy": {"files": "install", "before": ["su -c 'systemctl stop app'", "true"],
+                        "after": ["su -c 'chmod 4755 /opt/app/helper'", "true"]}}}},
         {"name": "device", "inherits": "base",
          "vendor": {"rask-project.github.io/Kode/1.0": {
              "run": {"environment": {"B": "${presetName}", "C": null}, "workingDirectory": "${sourceDir}/run"},
@@ -856,6 +857,7 @@ void TestCMake::readsKodesVendorMap()
     QVERIFY(device.installRules);
     QVERIFY(device.kill);
     QCOMPARE(device.before, u"su -c 'systemctl stop app'\ntrue"_s);
+    QCOMPARE(device.after, u"su -c 'chmod 4755 /opt/app/helper'\ntrue"_s);
     const std::optional<kode::cmake::Device> board{kode::cmake::presetDevice(found.at(0).kode)};
     QVERIFY(board.has_value());
     QCOMPARE(board->destination, u"root@board"_s);
@@ -978,6 +980,7 @@ void TestCMake::deploysToAnSshDevice()
         .program = program,
         .staging = {},
         .before = u"test -t 0 && echo \"before with a terminal\"\necho second-line"_s,
+        .after = u"test -t 0 && echo \"after with a terminal\"\necho second-after"_s,
         .installRules = false,
         .kill = true,
     };
@@ -986,6 +989,10 @@ void TestCMake::deploysToAnSshDevice()
     QVERIFY(done.output.contains(u"Deployed to test"_s));
     QVERIFY2(done.output.contains(u"before with a terminal"_s), qPrintable(done.output));
     QVERIFY(done.output.contains(u"second-line"_s));
+    // After the copy, with a terminal, before the deploy's end.
+    QVERIFY2(done.output.contains(u"after with a terminal"_s), qPrintable(done.output));
+    QVERIFY(done.output.contains(u"second-after"_s));
+    QVERIFY(done.output.indexOf(u"second-after") < done.output.indexOf(u"Deployed to test"));
     const kode::cmake::RunSettings settings{
         .arguments = u"one 'two words'"_s,
         .environment = {u"QT_QPA_PLATFORM=offscreen"_s},
