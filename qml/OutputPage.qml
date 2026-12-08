@@ -77,7 +77,9 @@ FocusScope {
         clip: true
         model: page.output
         boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
+        // No reuseItems: a recycled delegate keeps the rows of the model it was
+        // laid out for, so when the folder swaps the OutputLines the list would
+        // stand over the new project's output with the previous project's rows.
         ScrollBar.vertical: OverlayScrollBar {}
 
         onMovementEnded: list.following = list.atYEnd
