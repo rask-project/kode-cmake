@@ -72,6 +72,10 @@ Project::Project(const QUrl &folder, const Projects &projects, QObject *parent)
     m_problemTimer.setSingleShot(true);
     m_problemTimer.setInterval(200);
     connect(&m_problemTimer, &QTimer::timeout, this, &Project::sendProblems);
+    m_presetsTimer.setSingleShot(true);
+    m_presetsTimer.setInterval(300);
+    connect(&m_presetsTimer, &QTimer::timeout, this, &Project::presetsTouched);
+    connect(&m_presetsWatch, &sdk::FileWatch::changed, &m_presetsTimer, qOverload<>(&QTimer::start));
     connect(&m_process, &sdk::Process::readyRead, this, &Project::readTask);
     connect(&m_testLister, &sdk::Process::finished, this, &Project::testsListed);
     connect(&m_gtestLister, &sdk::Process::finished, this, [this] {
@@ -95,6 +99,7 @@ Project::Project(const QUrl &folder, const Projects &projects, QObject *parent)
     // An extension's platform may claim the build: its targets read again.
     connect(&sdk::BuildExtensions::instance(), &sdk::BuildExtensions::changed, this, [this] {
         if (const Configuration *const configuration{chosen()}; configuration != nullptr && configuration->configured) {
+            shareToolCommand();
             readTargets();
         }
     });
@@ -288,6 +293,9 @@ void Project::refresh()
 {
     const quint64 generation{++m_generation};
     const QString folder{root()};
+    m_presetsWatch.setUrls(
+        {urlOf(folder), urlOf(folder + u"/CMakePresets.json"_s), urlOf(folder + u"/CMakeUserPresets.json"_s)}
+    );
     sdk::Files::stat(urlOf(folder + u"/CMakeLists.txt"_s), this, [this, generation, folder](const auto &entry) {
         if (generation != m_generation) {
             return;
@@ -307,6 +315,24 @@ void Project::refresh()
                 }
             );
         });
+    });
+}
+
+void Project::presetsTouched()
+{
+    const QString folder{root()};
+    const quint64 generation{m_generation};
+    sdk::Files::read(urlOf(folder + u"/CMakePresets.json"_s), this, [this, generation, folder](auto presets) {
+        sdk::Files::read(
+            urlOf(folder + u"/CMakeUserPresets.json"_s),
+            this,
+            [this, generation, presets = presets.value_or(QByteArray{})](auto user) {
+                if (generation == m_generation &&
+                    (presets != m_presetsText || user.value_or(QByteArray{}) != m_userPresetsText)) {
+                    refresh();
+                }
+            }
+        );
     });
 }
 
@@ -344,6 +370,8 @@ void Project::presetsRead(quint64 generation, const QByteArray &presets, const Q
     }
     const QString folder{root()};
     const QString host{m_hostSystem.isEmpty() ? u"Darwin"_s : m_hostSystem};
+    m_presetsText = presets;
+    m_userPresetsText = userPresets;
     m_presets = configurePresets(presets, userPresets, folder, host);
     m_buildPresets = kode::cmake::buildPresets(presets, userPresets, folder, host);
     m_testPresets = kode::cmake::testPresets(presets, userPresets, folder, host);
@@ -518,11 +546,19 @@ void Project::choose(qint32 index)
         return;
     }
     m_settings.clearCache();
+    shareToolCommand();
     if (sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
         workspace->setBuildFolder(m_folder, urlOf(configuration->build));
     }
     readTargets();
     listTests();
+}
+
+void Project::shareToolCommand()
+{
+    if (sdk::Workspace *const workspace{sdk::Workspace::shared()}; workspace != nullptr) {
+        workspace->setToolCommand(m_folder, inEnvironment({}, false).value_or(QStringList{}));
+    }
 }
 
 void Project::readTargets()
@@ -748,6 +784,15 @@ void Project::deployThen(std::function<void(bool)> then)
         return;
     }
     const RunSettings settings{runSettings()};
+    const QString staging{configuration->build + u"/.kode-deploy"_s};
+    // Staged where the build was made (its container: the install rules may copy the SDK's files);
+    // copied to the device from here.
+    const std::optional<QStringList> stage{
+        settings.installRules ? inEnvironment(stagingCommand(configuration->build, staging), true) : QStringList{}
+    };
+    if (!stage.has_value()) {
+        return;
+    }
     startTask(
         u"deploy"_s,
         sshDeploy(
@@ -755,9 +800,10 @@ void Project::deployThen(std::function<void(bool)> then)
             Deployment{
                 .build = configuration->build,
                 .program = target->program,
-                .staging = configuration->build + u"/.kode-deploy"_s,
+                .staging = staging,
                 .before = settings.before,
                 .after = settings.after,
+                .stage = *stage,
                 .installRules = settings.installRules,
                 .kill = settings.kill,
             }
@@ -1131,6 +1177,9 @@ void Project::startProgram()
     if (m_program.isRunning()) {
         m_program.terminate();
     }
+    if (!prepareProgram(platform == nullptr && device.kind != DeviceKind::Ssh, command)) {
+        return;
+    }
     if (!settings.environment.isEmpty() && platform == nullptr) {
         m_output.append(environmentCommands(settings.environment).trimmed(), LineKind::Command);
     }
@@ -1138,8 +1187,6 @@ void Project::startProgram()
     m_runName = target->name;
     m_program.setFolder(urlOf(configuration->build));
     m_program.setEnvironment(processEnvironment());
-    m_program.setProgram(u"sh"_s);
-    m_program.setArguments(programShell() + command);
     m_programStyle = {};
     m_program.start();
     emit started();
@@ -1411,9 +1458,79 @@ void Project::setDeployKill(bool kill)
     setRunSettings(settings);
 }
 
+std::optional<QStringList> Project::inEnvironment(const QStringList &command, bool tell)
+{
+    const Configuration *const configuration{chosen()};
+    const QJsonObject container{
+        configuration != nullptr ? configuration->kode[u"container"_s].toObject() : QJsonObject{}
+    };
+    if (container.isEmpty()) {
+        return command;
+    }
+    const QString type{container[u"type"_s].toString()};
+    const sdk::BuildEnvironment *const environment{sdk::BuildExtensions::instance().environment(type)};
+    QStringList wrapped{
+        environment != nullptr ? environment->wrap(
+                                     sdk::EnvironmentRun{
+                                         .folder = m_folder,
+                                         .root = root(),
+                                         .build = configuration->build,
+                                         .settings = container.toVariantMap(),
+                                         .environment = configuration->environment.toVariantMap(),
+                                     },
+                                     command
+                                 )
+                               : QStringList{}
+    };
+    if (!wrapped.isEmpty()) {
+        return wrapped;
+    }
+    if (tell) {
+        m_output.append(
+            environment == nullptr
+                ? tr("%1 builds in a \"%2\" container, which no plugin gives: install or turn on its plugin.")
+                      .arg(configuration->title, type)
+                : tr("%1's container is not complete: its preset's \"container\" needs more.")
+                      .arg(configuration->title),
+            LineKind::Error
+        );
+        emit started();
+    }
+    return std::nullopt;
+}
+
+bool Project::prepare(sdk::Process &process, const QStringList &arguments, bool tell)
+{
+    const std::optional<QStringList> command{inEnvironment(QStringList{u"sh"_s} + arguments, tell)};
+    if (!command.has_value()) {
+        return false;
+    }
+    process.setProgram(command->first());
+    process.setArguments(command->sliced(1));
+    return true;
+}
+
+bool Project::prepareProgram(bool here, const QStringList &command)
+{
+    // Here, the program runs where it was built (its configuration's container).
+    if (here) {
+        return prepare(m_program, programShell() + command, true);
+    }
+    m_program.setProgram(u"sh"_s);
+    m_program.setArguments(programShell() + command);
+    return true;
+}
+
 void Project::startTask(const QString &task, const QStringList &arguments, std::function<void(bool)> then)
 {
     const Configuration *const configuration{chosen()};
+    // A deploy runs here, toward its device; the rest where the configuration builds.
+    if (task == u"deploy"_s) {
+        m_process.setProgram(u"sh"_s);
+        m_process.setArguments(taskShell() + arguments);
+    } else if (!prepare(m_process, taskShell() + arguments, true)) {
+        return;
+    }
     clearProblems();
     m_parser.emplace(root(), configuration != nullptr ? configuration->build : root());
     m_then = std::move(then);
@@ -1423,8 +1540,6 @@ void Project::startTask(const QString &task, const QStringList &arguments, std::
     m_output.append(shown(arguments), LineKind::Command);
     m_process.setFolder(m_folder);
     m_process.setEnvironment(processEnvironment(configuration != nullptr ? configuration->environment : QJsonObject{}));
-    m_process.setProgram(u"sh"_s);
-    m_process.setArguments(taskShell() + arguments);
     m_taskStyle = {};
     m_process.start();
     emit started();

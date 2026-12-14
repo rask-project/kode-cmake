@@ -92,6 +92,9 @@ private slots:
     void runsRealTests();
     void configuresWithNinja();
     void appliesTheSettingsThatArriveLate();
+    void buildsInAContainer();
+    void stagesWhereTheBuildWasMade();
+    void readsPresetsAgainWhenTheyChange();
 };
 
 void TestCMake::readsCompilersOutput()
@@ -1434,8 +1437,14 @@ public:
         done({});
     }
     void setBuildFolder(const QUrl &, const QUrl &) override {}
+    void setToolCommand(const QUrl &folder, const QStringList &prefix) override { toolCommands.insert(folder, prefix); }
     [[nodiscard]] QUrl buildFolder(const QUrl &) const override { return {}; }
-    [[nodiscard]] std::unique_ptr<ProcessRun> startProcess(Process &) override { return nullptr; }
+    // Records what it was asked to run; runs nothing.
+    [[nodiscard]] std::unique_ptr<ProcessRun> startProcess(Process &process) override
+    {
+        started.append(QStringList{process.program()} + process.arguments());
+        return nullptr;
+    }
     [[nodiscard]] QUrl activeFolder() const override { return {}; }
     [[nodiscard]] QVariant setting(const QString &, const QString &) const override { return {}; }
     void setSetting(const QString &, const QString &, const QVariant &) override {}
@@ -1478,6 +1487,9 @@ public:
     void showPage(const QString &) override {}
     void registerCommand(Command &) override {}
 
+    QList<QStringList> started;
+    QHash<QUrl, QStringList> toolCommands;
+
 private:
     [[nodiscard]] static kode::sdk::FileEntry entryOf(const QUrl &url)
     {
@@ -1493,6 +1505,29 @@ private:
         };
     }
 };
+
+// A container that only names what it runs: its image, the project and the build, then the command.
+class StandInEnvironment : public BuildEnvironment
+{
+public:
+    [[nodiscard]] QString id() const override { return u"stand-in"_s; }
+    [[nodiscard]] QStringList wrap(const EnvironmentRun &run, const QStringList &command) const override
+    {
+        const QString image{run.settings.value(u"image"_s).toString()};
+        if (image.isEmpty()) {
+            return {};
+        }
+        return QStringList{u"stand-in"_s, image, run.root, run.build, run.environment.value(u"SDK"_s).toString()} +
+               command;
+    }
+};
+
+void writeFile(const QString &path, const QByteArray &bytes)
+{
+    QFile file{path};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(bytes);
+}
 
 } // namespace
 
@@ -1533,6 +1568,139 @@ void TestCMake::appliesTheSettingsThatArriveLate()
     QCOMPARE(project->currentTitle(), u"Release (macOS)"_s);
     // The same folder again: the same project.
     QVERIFY(projects.at(url) == project);
+}
+
+void TestCMake::buildsInAContainer()
+{
+    FakeHost host;
+    const QTemporaryDir temporary;
+    const QString folder{temporary.path() + u"/boxed"_s};
+    QVERIFY(QDir{}.mkpath(folder));
+    writeFile(folder + u"/CMakeLists.txt"_s, "cmake_minimum_required(VERSION 3.21)\nproject(boxed)\n");
+    writeFile(
+        folder + u"/CMakePresets.json"_s,
+        R"({"version": 3, "configurePresets": [{
+            "name": "linux", "binaryDir": "${sourceDir}/build/linux", "environment": {"SDK": "/opt/sdk"},
+            "vendor": {"rask-project.github.io/Kode/1.0": {"container": {"type": "stand-in", "image": "sdk:1"}}}
+        }]})"
+    );
+    kode::cmake::Projects projects;
+    kode::cmake::Project *const project{projects.at(QUrl::fromLocalFile(folder))};
+    QCOMPARE(project->currentTitle(), u"linux"_s);
+    const auto configures{[&host] {
+        return std::ranges::count_if(host.started, [](const QStringList &command) {
+            return command.contains(u"--preset"_s);
+        });
+    }};
+
+    // No plugin gives its container: told, nothing runs.
+    project->configure();
+    QCOMPARE(configures(), 0);
+    const kode::cmake::OutputLines *const output{project->output()};
+    QTRY_VERIFY(output->text(0, output->rowCount() - 1).contains(u"no plugin gives"_s));
+    QCOMPARE(configures(), 0);
+
+    // Given: Configure runs through it, with the project, the build and the preset's environment.
+    StandInEnvironment environment;
+    BuildExtensions::instance().addEnvironment(&environment);
+    project->configure();
+    QTRY_COMPARE(configures(), 1);
+    const QStringList &configure{host.started.last()};
+    QCOMPARE(
+        configure.first(5),
+        (QStringList{u"stand-in"_s, u"sdk:1"_s, folder, folder + u"/build/linux"_s, u"/opt/sdk"_s})
+    );
+    QCOMPARE(configure.at(5), u"sh"_s);
+    QVERIFY(configure.contains(u"cmake"_s));
+
+    // Configured: Kode's tools for the folder run through it, with nothing after the prefix.
+    QVERIFY(QDir{}.mkpath(folder + u"/build/linux"_s));
+    writeFile(folder + u"/build/linux/CMakeCache.txt"_s, "\nCMAKE_HOME_DIRECTORY:INTERNAL=" + folder.toUtf8() + "\n");
+    project->refresh();
+    const QUrl url{QUrl::fromLocalFile(folder)};
+    QTRY_COMPARE(
+        host.toolCommands.value(url),
+        (QStringList{u"stand-in"_s, u"sdk:1"_s, folder, folder + u"/build/linux"_s, u"/opt/sdk"_s})
+    );
+    // Its environment gone: here again.
+    BuildExtensions::instance().removeEnvironment(&environment);
+    QTRY_VERIFY(host.toolCommands.contains(url) && host.toolCommands.value(url).isEmpty());
+}
+
+void TestCMake::stagesWhereTheBuildWasMade()
+{
+    const kode::cmake::Device device{
+        .id = u"ssh:test"_s,
+        .name = u"test"_s,
+        .destination = u"nobody@nowhere"_s,
+        .folder = {},
+        .serial = {},
+        .platform = {},
+        .port = 0,
+        .kind = kode::cmake::DeviceKind::Ssh,
+    };
+    // The staging command given (a container's) runs with the prefix after it; the rest stays here.
+    const QStringList deploy{kode::cmake::sshDeploy(
+        device,
+        {
+            .build = u"/p/build"_s,
+            .program = u"/p/build/app"_s,
+            .staging = u"/p/build/.kode-deploy"_s,
+            .stage = {u"in-container"_s, u"stage it"_s},
+            .installRules = true,
+        }
+    )};
+    QVERIFY2(deploy.at(2).contains(u"'in-container' 'stage it' \"$PREFIX\";"_s), qPrintable(deploy.at(2)));
+    QVERIFY(deploy.at(2).contains(u"rm -rf '/p/build/.kode-deploy';"_s));
+
+    if (QStandardPaths::findExecutable(u"cmake"_s).isEmpty()) {
+        QSKIP("No cmake to install with.");
+    }
+    // The staging command itself: the install rules' files under DESTDIR, at the prefix given.
+    const QTemporaryDir temporary;
+    const QString project{temporary.path()};
+    writeFile(
+        project + u"/CMakeLists.txt"_s,
+        "cmake_minimum_required(VERSION 3.21)\nproject(staged NONE)\ninstall(FILES a.txt DESTINATION share)\n"
+    );
+    writeFile(project + u"/a.txt"_s, "staged\n");
+    QProcess configure;
+    configure.start(u"cmake"_s, {u"-S"_s, project, u"-B"_s, project + u"/build"_s});
+    QVERIFY(configure.waitForFinished(60000));
+    QCOMPARE(configure.exitCode(), 0);
+    const QStringList stage{kode::cmake::stagingCommand(project + u"/build"_s, project + u"/staging"_s)};
+    QProcess staging;
+    staging.start(stage.first(), stage.sliced(1) + QStringList{u"/opt/app"_s});
+    QVERIFY(staging.waitForFinished(60000));
+    QCOMPARE(staging.exitCode(), 0);
+    QVERIFY(QFile::exists(project + u"/staging/opt/app/share/a.txt"_s));
+}
+
+void TestCMake::readsPresetsAgainWhenTheyChange()
+{
+    FakeHost host;
+    const QTemporaryDir temporary;
+    const QString folder{temporary.path() + u"/watched"_s};
+    QVERIFY(QDir{}.mkpath(folder));
+    writeFile(folder + u"/CMakeLists.txt"_s, "cmake_minimum_required(VERSION 3.21)\nproject(watched)\n");
+    writeFile(folder + u"/CMakePresets.json"_s, R"({"version": 3, "configurePresets": [{"name": "one"}]})");
+    kode::cmake::Projects projects;
+    const kode::cmake::Project *const project{projects.at(QUrl::fromLocalFile(folder))};
+    QCOMPARE(project->configurations().size(), 1);
+
+    // A change that leaves the bytes as they were: nothing read again.
+    const QSignalSpy refreshed{project, &kode::cmake::Project::configurationsChanged};
+    emit host.fileChanged(QUrl::fromLocalFile(folder + u"/CMakePresets.json"_s));
+    QTest::qWait(500);
+    QCOMPARE(refreshed.count(), 0);
+
+    // A user presets file created: its preset listed.
+    writeFile(
+        folder + u"/CMakeUserPresets.json"_s,
+        R"({"version": 3, "configurePresets": [{"name": "two", "inherits": "one"}]})"
+    );
+    emit host.fileChanged(QUrl::fromLocalFile(folder));
+    QTRY_COMPARE(project->configurations().size(), 2);
 }
 
 QTEST_MAIN(TestCMake)

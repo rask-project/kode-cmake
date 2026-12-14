@@ -17,7 +17,7 @@ struct ConfigurePreset {
     QString title;
     // Absolute, on the project's machine; empty: the preset names none (CMake asks for -B).
     QString binaryDir;
-    // Its vendor map for Kode (`kodeVendor`): "run", "device", "deploy", each
+    // Its vendor map for Kode (`kodeVendor`): "run", "device", "deploy", "container", each
     // merged key by key down its inheritance (run's "environment" too), the
     // preset's own keys first; strings with their macros expanded.
     QJsonObject kode;

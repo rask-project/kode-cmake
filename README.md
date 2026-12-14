@@ -95,6 +95,15 @@ alone (the default); `kill` stops the app still running first. What is
 changed in CMake Settings > Run is kept on this Mac and comes first (Reset
 goes back to the preset's).
 
+`container` (a build extension's environment, by its `type`: the
+[Docker plugin](https://github.com/rask-project/kode-docker)'s `"docker"`)
+runs the configuration's configure, build, clean, tests and Run on this
+machine in it; a deploy to a device stages the install rules' files there
+(they may copy the SDK's own, which only the container has), then copies
+them to the device from here. Kode's language servers for the folder run in
+it too when the image has them (`Workspace.setToolCommand()`). Without the
+plugin that gives it, nothing runs and the output says so.
+
 ## Releasing
 
 Set `version` in `kode-plugin.json`, then tag it (`git tag v0.1.0 && git

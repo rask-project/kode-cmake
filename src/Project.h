@@ -9,6 +9,7 @@
 #include "TestList.h"
 #include "UserPresets.h"
 
+#include <Kode/Sdk/FileWatch.h>
 #include <Kode/Sdk/Process.h>
 #include <Kode/Sdk/Types.h>
 
@@ -268,6 +269,8 @@ private:
     void readCache(quint64 generation, const QString &reply, const QByteArray &index);
 
     void presetsRead(quint64 generation, const QByteArray &presets, const QByteArray &userPresets);
+    // The presets read again after a change on disk: refreshed when their bytes differ from those last read.
+    void presetsTouched();
     void askHostSystem(quint64 generation, const QByteArray &presets, const QByteArray &userPresets);
     void listed(quint64 generation, const QStringList &candidates);
     void scanned(quint64 generation);
@@ -303,6 +306,17 @@ private:
     // Runs `arguments` in the project's folder, stderr with stdout; `then`
     // with whether it succeeded.
     void startTask(const QString &task, const QStringList &arguments, std::function<void(bool)> then);
+    // `process` set to run sh with `arguments` as the chosen configuration runs
+    // its commands: in its container when its preset names one (an extension's
+    // environment). False: that environment missing or refusing it, told when `tell`.
+    [[nodiscard]] bool prepare(sdk::Process &process, const QStringList &arguments, bool tell);
+    // `command` (a program and its arguments) as the chosen configuration runs it: in its
+    // container, if any. None: that environment missing or refusing it, told when `tell`.
+    [[nodiscard]] std::optional<QStringList> inEnvironment(const QStringList &command, bool tell);
+    // Kode's tools for the folder (clangd) told to run in the chosen configuration's container, if any.
+    void shareToolCommand();
+    // The program's process set to run `command`, `here` or toward a device.
+    [[nodiscard]] bool prepareProgram(bool here, const QStringList &command);
     void configureThen(std::function<void(bool)> then);
     void configureFinished(qint32 index, bool configured);
     void buildThen(std::function<void(bool)> then);
@@ -375,6 +389,11 @@ private:
     QHash<QString, QList<sdk::Problem>> m_problems;
     QSet<QString> m_unsent;
     QTimer m_problemTimer;
+    // The presets' files and the folder (a file created), as last read.
+    sdk::FileWatch m_presetsWatch;
+    QTimer m_presetsTimer;
+    QByteArray m_presetsText;
+    QByteArray m_userPresetsText;
     quint64 m_generation{0};
     quint64 m_targetGeneration{0};
     qsizetype m_left{0};

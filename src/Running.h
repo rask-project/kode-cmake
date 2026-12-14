@@ -90,9 +90,14 @@ struct Deployment {
     QString staging;
     QString before;
     QString after;
+    // With installRules: what stages them (stagingCommand(), run where the build was made); empty: here.
+    QStringList stage;
     bool installRules{false};
     bool kill{true};
 };
+// The install rules' files staged: a program and its arguments that install
+// `build` into `staging` (DESTDIR), the prefix the argument added after them.
+[[nodiscard]] QStringList stagingCommand(const QString &build, const QString &staging);
 // To an SSH device: the app stopped, its files copied (tar through ssh,
 // without their owner), the program alone into the device's folder or the
 // install rules' files to their places.

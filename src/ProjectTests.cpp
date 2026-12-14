@@ -49,13 +49,16 @@ void Project::listTests()
     if (configuration == nullptr || !configuration->configured || m_testLister.isRunning()) {
         return;
     }
-    m_tests.setListing(true);
     m_testLister.setFolder(m_folder);
     m_testLister.setEnvironment(processEnvironment());
-    m_testLister.setProgram(u"sh"_s);
-    m_testLister.setArguments(
-        listShell() + QStringList{u"ctest"_s} + ctestWhere() + QStringList{u"--show-only=json-v1"_s}
-    );
+    if (!prepare(
+            m_testLister,
+            listShell() + QStringList{u"ctest"_s} + ctestWhere() + QStringList{u"--show-only=json-v1"_s},
+            false
+        )) {
+        return;
+    }
+    m_tests.setListing(true);
     m_testLister.start();
 }
 
@@ -80,8 +83,9 @@ void Project::listNextGTest()
     }
     m_gtestLister.setFolder(m_folder);
     m_gtestLister.setEnvironment(processEnvironment());
-    m_gtestLister.setProgram(u"sh"_s);
-    m_gtestLister.setArguments(gtestListShell() + QStringList{m_gtestPrograms.takeFirst()});
+    if (!prepare(m_gtestLister, gtestListShell() + QStringList{m_gtestPrograms.takeFirst()}, false)) {
+        return;
+    }
     m_gtestLister.start();
 }
 

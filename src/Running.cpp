@@ -241,6 +241,18 @@ QStringList localRun(const QString &program, const QString &folder, const RunSet
     return QStringList{u"sh"_s, u"-c"_s, script, u"sh"_s, program} + splitArguments(settings.arguments);
 }
 
+QStringList stagingCommand(const QString &build, const QString &staging)
+{
+    return {
+        u"sh"_s,
+        u"-c"_s,
+        u"DESTDIR=\"$1\" exec cmake --install \"$2\" ${3:+--prefix \"$3\"}"_s,
+        u"stage"_s,
+        staging,
+        build,
+    };
+}
+
 QStringList sshDeploy(const Device &device, const Deployment &deployment)
 {
     const QString ssh{sshCommand(device)};
@@ -256,10 +268,14 @@ QStringList sshDeploy(const Device &device, const Deployment &deployment)
     }
     if (deployment.installRules) {
         // The device's prefix, given: a toolchain's CMAKE_STAGING_PREFIX (a Yocto SDK's sysroot) would win.
-        script += u"PREFIX=$(sed -n 's/^CMAKE_INSTALL_PREFIX:[A-Z]*=//p' "_s +
-                  shellQuoted(deployment.build + u"/CMakeCache.txt"_s) + u"); rm -rf "_s +
-                  shellQuoted(deployment.staging) + u"; DESTDIR="_s + shellQuoted(deployment.staging) +
-                  u" cmake --install "_s + shellQuoted(deployment.build) + u" ${PREFIX:+--prefix \"$PREFIX\"}; "_s;
+        script +=
+            u"PREFIX=$(sed -n 's/^CMAKE_INSTALL_PREFIX:[A-Z]*=//p' "_s +
+            shellQuoted(deployment.build + u"/CMakeCache.txt"_s) + u"); rm -rf "_s + shellQuoted(deployment.staging) +
+            u"; "_s +
+            joinedQuoted(
+                deployment.stage.isEmpty() ? stagingCommand(deployment.build, deployment.staging) : deployment.stage
+            ) +
+            u" \"$PREFIX\"; "_s;
         script += ssh + u' ' + shellQuoted(prepare + u"true"_s) + u"; "_s;
         // Files and links only: the device's folders keep their owner and mode.
         script += u"(cd "_s + shellQuoted(deployment.staging) + u" && find . ! -type d | tar -cf - -T -) | "_s + ssh +

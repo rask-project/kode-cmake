@@ -1,11 +1,11 @@
 {
   "id": "cmake",
   "name": "CMake",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Configure, build, test, deploy and run a CMake project: its presets and build folders, the target and the device it runs on (here, an SSH device, a build extension's: the Qt plugin's Android devices), the output with its errors in the documents, clangd and the linters on the build chosen.",
   "repository": "https://github.com/rask-project/kode-cmake",
   "license": "MIT",
-  "sdk": "1.10",
+  "sdk": "1.19",
   "module": "KodePlugins.CMake",
   "icon": "hammer",
   "service": "Service",

@@ -11,7 +11,7 @@ qt_standard_project_setup(REQUIRES 6.12)
 
 # Kode's SDK: KodeSdk_DIR its release's lib/cmake/KodeSdk (tools/fetch-sdk.sh),
 # or a Kode build's sdk/.
-find_package(KodeSdk 1.10 REQUIRED)
+find_package(KodeSdk 1.19 REQUIRED)
 
 # What the tests reach without Kode.
 add_library(cmake_core STATIC src/BuildOutput.h src/BuildOutput.cpp src/Presets.h src/Presets.cpp src/CodeModel.h src/CodeModel.cpp src/Cache.h src/Cache.cpp src/Commands.h src/Commands.cpp src/Running.h src/Running.cpp src/Terminal.h src/Terminal.cpp src/Testing.h src/Testing.cpp src/UserPresets.h src/UserPresets.cpp)

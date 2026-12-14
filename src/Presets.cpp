@@ -204,7 +204,7 @@ QJsonObject kodeOf(const QHash<QString, QJsonObject> &presets, const QString &na
 {
     const QStringList order{lineage(presets, name)};
     QJsonObject kode;
-    for (const QString &section : {u"run"_s, u"device"_s, u"deploy"_s}) {
+    for (const QString &section : {u"run"_s, u"device"_s, u"deploy"_s, u"container"_s}) {
         QJsonObject merged;
         QJsonObject environment;
         std::ranges::for_each(order, [&](const QString &preset) {

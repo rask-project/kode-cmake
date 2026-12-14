@@ -64,8 +64,10 @@ A configuration is where a build goes and how it is made. The plugin lists:
 
 Choose one in the status bar's **Configuration** menu. Kode's clangd, qmlls
 and linters follow it: they read that build's `compile_commands.json` and
-QML modules. **Look for Build Folders Again** reads the folder once more
-(after a build made in a terminal, for example).
+QML modules. Editing `CMakePresets.json` or `CMakeUserPresets.json` (here
+or in another editor) reads them again by itself. **Look for Build Folders
+Again** reads the folder once more (after a build made in a terminal, for
+example).
 
 A build folder configured outside Kode is configured again once, to read its
 targets (CMake's File API needs Kode's query in it); the Build Output says so.
@@ -189,8 +191,16 @@ merged down the preset's `inherits`:
   plugin: the first device adb lists), or one by its `"serial"`.
 - `deploy.files`: `"install"` (the install rules' files) or, by default,
   the program alone; `kill` stops the app still running first.
+- `container`: the configuration builds in a container, a build extension's
+  (`{"type": "docker", "image": "…"}`, the
+  [Docker plugin](https://github.com/rask-project/kode-docker)): Configure,
+  Build, Clean, the tests and Run on this machine go through it; Deploy to a
+  device stages the install rules' files in it (they may copy the SDK's
+  own), then copies them to the device from here. Kode's language servers
+  for the folder (clangd, qmlls) run in it too when the image has them (on
+  its PATH), else on this Mac.
 
-## Build extensions: Qt
+## Build extensions: Qt and Docker
 
 Another plugin can add to this one through Kode's SDK. The
 [Qt plugin](https://github.com/rask-project/kode-qt) adds **New Qt
@@ -199,6 +209,10 @@ from the Qts, SDKs, NDKs and JDKs installed) and Qt for Android's devices.
 Without it, this plugin still builds Qt projects: where Qt is, is the
 presets' to say (`CMAKE_PREFIX_PATH`); the plugin does not look for Qt on the
 PATH nor in `Qt6_DIR`.
+
+The [Docker plugin](https://github.com/rask-project/kode-docker) adds **New
+Docker Configuration…**: a configuration built in a container of an image
+(its compilers and Qt found in it), here or on an SSH folder's host.
 
 ## Commands and shortcuts
 
