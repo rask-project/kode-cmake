@@ -42,6 +42,11 @@ PluginService {
             service.Plugin.setSetting("projects", Projects.saved);
         }
 
+        // Ended if Kode quits: asked about first.
+        function onWorkingChanged() {
+            service.Plugin.setActivity("working", Projects.working.join("\n"));
+        }
+
         function onStarted(folder: url) {
             if (service.on("showOutput") && folder.toString() === Workspace.folder.toString())
                 service.Plugin.showPage("OutputPage");

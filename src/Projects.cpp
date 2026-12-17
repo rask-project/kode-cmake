@@ -2,9 +2,12 @@
 
 #include "Project.h"
 
+#include <QHash>
 #include <QQmlEngine>
 
 #include <algorithm>
+
+using namespace Qt::StringLiterals;
 
 namespace kode::cmake
 {
@@ -73,6 +76,28 @@ void Projects::setSearchFolders(const QStringList &folders)
     emit searchFoldersChanged();
 }
 
+QStringList Projects::working() const
+{
+    const QHash<QString, QString> tasks{
+        {u"configure"_s, tr("Configuring “%1”")},
+        {u"build"_s, tr("Building “%1”")},
+        {u"clean"_s, tr("Cleaning “%1”")},
+        {u"deploy"_s, tr("Deploying “%1”")},
+        {u"test"_s, tr("Testing “%1”")},
+    };
+    QStringList lines;
+    for (const std::unique_ptr<Project> &project : m_projects) {
+        const QString name{project->folder().fileName()};
+        if (!project->task().isEmpty()) {
+            lines.emplace_back(tasks.value(project->task(), tr("Working in “%1”")).arg(name));
+        }
+        if (project->running()) {
+            lines.emplace_back(tr("“%1” is running").arg(project->target()));
+        }
+    }
+    return lines;
+}
+
 Project *Projects::at(const QUrl &folder)
 {
     if (folder.isEmpty()) {
@@ -94,6 +119,8 @@ Project *Projects::at(const QUrl &folder)
         setSaved(saved);
     });
     connect(project, &Project::started, this, [this, clean] { emit started(clean); });
+    connect(project, &Project::taskChanged, this, &Projects::workingChanged);
+    connect(project, &Project::runningChanged, this, &Projects::workingChanged);
     m_projects.emplace_back(std::move(made));
     return project;
 }

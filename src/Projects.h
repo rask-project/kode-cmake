@@ -31,6 +31,8 @@ class Projects : public QObject
     Q_PROPERTY(QVariantList devices READ devices WRITE setDevices NOTIFY devicesChanged)
     // Folders before the PATH for every task (the plugin's setting "searchFolders").
     Q_PROPERTY(QStringList searchFolders READ searchFolders WRITE setSearchFolders NOTIFY searchFoldersChanged)
+    // The tasks and programs under way, a line each: what quitting Kode would end.
+    Q_PROPERTY(QStringList working READ working NOTIFY workingChanged)
 public:
     explicit Projects(QObject *parent = nullptr);
     ~Projects() override;
@@ -48,6 +50,7 @@ public:
     void setDevices(const QVariantList &devices);
     [[nodiscard]] QStringList searchFolders() const { return m_searchFolders; }
     void setSearchFolders(const QStringList &folders);
+    [[nodiscard]] QStringList working() const;
 
     // The project of `folder`; null for an empty folder.
     Q_INVOKABLE kode::cmake::Project *at(const QUrl &folder);
@@ -58,6 +61,7 @@ signals:
     void buildBeforeTestChanged();
     void devicesChanged();
     void searchFoldersChanged();
+    void workingChanged();
     // One of the projects started a task or its program.
     void started(const QUrl &folder);
 
